@@ -2,12 +2,6 @@
 
 Instanced-rendering GPU/CPU stress test with procedural maps.
 
-## Build
-* Android Studio: open the folder, let Gradle sync, run on a real device.
-* Command line: `./gradlew :app:assembleDebug` (APK in `app/build/outputs/apk/debug/`).
-* GitHub Actions: `.github/workflows/build.yml` builds the debug APK and uploads it as an artifact
-  (the repository root must be this folder).
-
 ## Use
 Tap the gear button for the settings window. The top line shows FPS, resolution, drawn instances / triangles.
 
