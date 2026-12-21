@@ -1,21 +1,47 @@
-# Stress3D (Android, Kotlin, OpenGL ES 3.0)
+# StressDroid 1.0
 
-Instanced-rendering GPU/CPU stress test with procedural maps.
+Стресс-тест графики и процессора для Android (Kotlin, OpenGL ES 3.0).
+Только портретная ориентация, Android 7.0 и новее.
 
-## Use
-Tap the gear button for the settings window. The top line shows FPS, resolution, drawn instances / triangles.
+## Тест на баллы (около минуты)
 
-Maps: City, Island, Dungeon, Lake, Port, Mountains, Forest, Space, Desert, Inside PC.
+Шесть сцен, у каждой 2 секунды разогрева и 8 секунд замера.
 
-Scene: count per type (100..400 000), object motion, frustum culling, LOD, triplanar procedural textures.
-Light: shadows, 3 shadow cascades, sky, fog, planar water reflections, bloom.
-GPU load: render resolution 50..200%, MSAA 2/4/8x (limited by the device), heavy fragment shader (3 levels),
-particles (vertex-shader animated or compute-shader simulated, up to 1M; compute needs OpenGL ES 3.1).
-CPU load: up to 50 000 physics spheres with collisions (CPU time is shown in the top line).
-Visible share by type: per model type slider (applies live).
-Custom model: load your own .obj or .glb (embedded binary glTF, no Draco); it replaces the monkey.
-Results: "Save result" appends a CSV line (settings + avg/min/1% low FPS over the last ~1000 frames)
-to `stress_results.csv` in the app's external files folder
-(Android/data/com.example.stress/files/). "Show saved results" lists the latest runs, "Device info" shows GPU details.
+| Сцена | Что нагружает |
+|---|---|
+| Геометрия | число объектов и треугольников |
+| Каскадные тени | тени в трёх каскадах, движение объектов |
+| Отражения и bloom | дополнительные проходы рендера |
+| Пиксельный шейдер | тяжёлые вычисления на каждый пиксель |
+| Частицы | 300 000 полупрозрачных частиц |
+| Физика CPU | столкновения 5000 шаров на процессоре |
 
-Not included: a Vulkan backend (it would be a separate native C++ project).
+Баллы за сцену = средний FPS × 20, общий результат = сумма.
+
+Все устройства рисуют около 2,07 Мп независимо от разрешения экрана, каждый кадр замеряется до
+`glFinish`, поэтому частота экрана не ограничивает результат. Сравнивать баллы можно только
+между одной и той же версией приложения.
+
+## Троттлинг-тест (5 минут)
+
+Одна тяжёлая сцена («Внутри ПК») без остановки. График показывает FPS по отрезкам в 5 секунд.
+**Стабильность** = самый медленный отрезок в процентах от самого быстрого. Чем ближе к 100%,
+тем меньше телефон сбавляет скорость при нагреве. Тест можно остановить раньше.
+
+Телефон во время теста заметно нагревается. Не держите его на зарядке и в чехле,
+если хотите сравнивать результаты.
+
+## Результаты
+
+После теста показываются графики FPS. Результатом можно поделиться картинкой или текстом,
+а история запусков лежит в «Настройки → Результаты».
+
+## Свободный режим
+
+* **Сцена:** 10 карт, количество объектов, движение, отсечение невидимого, LOD, текстуры,
+  доля видимых объектов по типам, своя модель `.obj` или `.glb` (без Draco).
+* **Графика:** тени и каскады, небо, туман, отражения, bloom, разрешение 50–200%, MSAA,
+  тяжёлый пиксельный шейдер.
+* **Нагрузка:** до 1 000 000 частиц (режим Compute требует OpenGL ES 3.1), до 50 000 тел в физике.
+* **Замеры:** сохранение в `stress_results.csv`
+  (папка `Android/data/com.example.stress/files/`).

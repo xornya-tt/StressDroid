@@ -29,6 +29,13 @@ class Settings {
     @Volatile var partMode = 0       // 0 off, 1 vertex shader, 2 compute
     @Volatile var partCount = 100_000
     @Volatile var physics = 0        // CPU bodies
+
+    fun copyFrom(o: Settings) {
+        shadows = o.shadows; cascades = o.cascades; resScale = o.resScale; msaa = o.msaa; heavy = o.heavy
+        fog = o.fog; sky = o.sky; bloom = o.bloom; reflections = o.reflections; textures = o.textures
+        motion = o.motion; culling = o.culling; lod = o.lod
+        partMode = o.partMode; partCount = o.partCount; physics = o.physics
+    }
 }
 
 class BenchStats(val avgFps: Double, val minFps: Double, val low1Fps: Double, val avgMs: Double, val frames: Int)
@@ -45,7 +52,25 @@ internal class Prog(val id: Int) {
     fun u(name: String): Int = m.getOrPut(name) { glGetUniformLocation(id, name) }
 }
 
-class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Renderer {
+class StressRenderer(private val report: (Float?, String) -> Unit) : GLSurfaceView.Renderer {
+    /** Benchmark callbacks, called on the GL thread. */
+    var onBenchProgress: (Int, Float, FloatArray) -> Unit = { _, _, _ -> }
+    var onBenchDone: (BenchReport?, String?) -> Unit = { _, _ -> }
+    @Volatile private var benchStart = false
+    @Volatile private var benchCancel = false
+    @Volatile private var benchPlan = Benchmark.score
+    fun startBenchmark(plan: BenchPlan) { benchPlan = plan; benchCancel = false; benchStart = true }
+    fun cancelBenchmark() { benchCancel = true }
+
+    private class Run(val plan: BenchPlan) {
+        var series = Series(plan.bucketS, plan.points)
+        val saved = Settings(); var map = MapType.CITY; var perType = 0; lateinit var frac: FloatArray
+        var custom: MeshData? = null
+        var index = 0; var testStart = 0L; var lastProgress = 0L
+        var times = LongArray(4096); var n = 0
+        val results = ArrayList<TestResult>()
+    }
+    private var run: Run? = null
     val s = Settings()
     @Volatile var deviceInfo = "GL context not ready yet"
     @Volatile var maxSamples = 4
@@ -300,7 +325,7 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
         skyP = makeProgram(Shaders.SKY_VS, Shaders.SKY_FS)
         postP = makeProgram(Shaders.POST_VS, Shaders.POST_FS)
         partP = makeProgram(Shaders.PART_VS, Shaders.PART_FS)
-        if (mainP == null) report("  SHADER ERROR: $mainLog")
+        if (mainP == null) report(null, "SHADER ERROR: $mainLog")
 
         val maj = IntArray(1); val min = IntArray(1)
         glGetIntegerv(GL_MAJOR_VERSION, maj, 0); glGetIntegerv(GL_MINOR_VERSION, min, 0)
@@ -377,7 +402,7 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
             cache = null
             perType = (perType / 2).coerceAtLeast(100)
             dirty = true
-            report("  Out of memory, reducing count to $perType")
+            report(null, "Out of memory, reducing count to $perType")
             return
         }
         genMs = (System.nanoTime() - tStart) / 1_000_000
@@ -391,7 +416,7 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
 
     private fun reupload() {
         refilter = false
-        try { uploadAll() } catch (e: OutOfMemoryError) { report("  Out of memory while filtering") }
+        try { uploadAll() } catch (e: OutOfMemoryError) { report(null, "Out of memory while filtering") }
     }
 
     private fun applyPending() {
@@ -412,14 +437,16 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
         var msaa = s.msaa
         if (msaa > 0) { msaa = min(msaa, maxSamples); if (msaa < 2) msaa = 0 }
         val bloom = s.bloom && postP != null
-        val needOff = scale != 1f || msaa > 0 || bloom
-        val w = max((vw * scale).toInt(), 64); val h = max((vh * scale).toInt(), 64)
+        val bench = run != null
+        val needOff = bench || scale != 1f || msaa > 0 || bloom
+        val base = if (bench) Benchmark.renderSize(vw, vh) else vw to vh
+        val w = max((base.first * scale).toInt(), 64); val h = max((base.second * scale).toInt(), 64)
         var direct = true
         if (needOff) {
             val key = (w.toLong() shl 40) or (h.toLong() shl 16) or msaa.toLong()
             if (sceneW != w || sceneH != h || sceneMsaa != msaa) {
                 if (key != failedKey) {
-                    if (!createScene(w, h, msaa)) { failedKey = key; report("  Offscreen target failed (${w}x$h, MSAA $msaa), rendering directly") }
+                    if (!createScene(w, h, msaa)) { failedKey = key; report(null, "Offscreen target failed (${w}x$h, MSAA $msaa), rendering directly") }
                 }
             }
             direct = !(sceneW == w && sceneH == h && sceneMsaa == msaa && sceneTex != 0)
@@ -661,7 +688,7 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
         glBindFramebuffer(GL_FRAMEBUFFER, reflFbo)
         glViewport(0, 0, reflW, reflH)
         clearTarget(reflVP, mc)
-        drawWorld(reflVP, PASS_REFL, mc, (System.nanoTime() - t0) / 1e9f)
+        drawWorld(reflVP, PASS_REFL, mc, t)
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
     }
 
@@ -709,21 +736,41 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
 
     // ---------------------------------------------------------------- frame
     override fun onDrawFrame(gl: GL10?) {
+        if (mainP == null) {
+            glClearColor(.35f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT)
+            val n = System.nanoTime()
+            if (n - lastT > 1_000_000_000L) {
+                lastT = n; report(null, "SHADER ERROR, see logcat: $lastLog")
+                if (benchStart) { benchStart = false; onBenchDone(null, "Шейдер не собрался") }
+            }
+            return
+        }
+        if (benchStart) { benchStart = false; if (run == null) beginBenchmark() }
+        if (run != null) { benchFrame(); return }
+
         val now = System.nanoTime()
         val dtNs = if (lastFrameT == 0L) 16_000_000L else now - lastFrameT
         lastFrameT = now
         synchronized(ft) { ft[ftI] = dtNs; ftI = (ftI + 1) % ft.size; if (ftN < ft.size) ftN++ }
-        val dt = (dtNs / 1e9f).coerceIn(0f, .1f)
-
-        if (mainP == null) {
-            glClearColor(.35f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT)
-            if (now - lastT > 1_000_000_000L) { lastT = now; report("  SHADER ERROR, see logcat: $lastLog") }
-            return
-        }
 
         applyPending()
         if (dirty) rebuild() else if (refilter) reupload()
+        val direct = renderScene(((now - t0) / 1e9).toFloat(), (dtNs / 1e9f).coerceIn(0f, .1f))
 
+        frames++
+        if (now - lastT > 1_000_000_000L) {
+            val fps = frames * 1e9 / (now - lastT)
+            val res = if (direct) "" else "  ·  ${sceneW}x$sceneH" + (if (sceneMsaa > 0) " MSAA$sceneMsaa" else "")
+            val extra = (if (effPartMode > 0) "\nЧастицы ${effPartCount / 1000}k" + (if (effPartMode == 2) " (GPU)" else "") else "") +
+                (if (fPhys > 0) "\nФизика $fPhys тел, %.1f мс".format(physMs) else "")
+            report(fps.toFloat(), "Объекты $lastInst / $totalInst$res\nТреугольники %.2f млн  ·  генерация $genMs мс$extra"
+                .format(lastTris / 1e6))
+            frames = 0; lastT = now
+        }
+    }
+
+    /** Draws one complete frame. @return true when it went straight to the screen */
+    private fun renderScene(t: Float, dt: Float): Boolean {
         // settings snapshot for this frame
         fShadows = s.shadows
         fCascadeN = if (s.cascades) 3 else 1
@@ -734,8 +781,6 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
         val direct = ensureTargets()
         fReflOn = s.reflections && haveWater && reflTex != 0
         val bloom = s.bloom && !direct && postP != null
-
-        val t = ((now - t0) / 1e9).toFloat()
 
         // camera
         val ang = t * .12f
@@ -785,17 +830,92 @@ class StressRenderer(private val report: (String) -> Unit) : GLSurfaceView.Rende
         drawWorld(vp, PASS_MAIN, camPos, t)
         postProcess(direct, bloom)
         lastInst = statInst; lastTris = statTris
+        return direct
+    }
 
-        frames++
-        if (now - lastT > 1_000_000_000L) {
-            val fps = frames * 1e9 / (now - lastT)
-            val res = if (direct) "" else " | ${sceneW}x$sceneH" + (if (sceneMsaa > 0) " MSAA$sceneMsaa" else "")
-            val extra = (if (effPartMode > 0) " | part ${effPartCount / 1000}k" + (if (effPartMode == 2) " (GPU)" else "") else "") +
-                (if (fPhys > 0) " | phys $fPhys %.1f ms".format(physMs) else "")
-            report("  ${mapType.title} | n/type $perType | FPS %.1f$res | inst %d/%d | tris %.2fM | gen %d ms$extra"
-                .format(fps, lastInst, totalInst, lastTris / 1e6, genMs))
-            frames = 0; lastT = now
+    // ---------------------------------------------------------------- benchmark
+    private fun beginBenchmark() {
+        applyPending()
+        val r = Run(benchPlan)
+        r.saved.copyFrom(s); r.map = mapType; r.perType = perType; r.frac = frac.copyOf()
+        r.custom = customData
+        customData = null; models[4].lods = defaultMonkey
+        frac.fill(1f)
+        run = r
+        startTest(r)
+    }
+
+    private fun startTest(r: Run) {
+        val test = r.plan.tests[r.index]
+        s.copyFrom(Settings()); test.setup(s)
+        mapType = test.map; perType = test.perType
+        physApplied = -1
+        onBenchProgress(r.index, 0f, FloatArray(0))
+        r.series = Series(r.plan.bucketS, r.plan.points)
+        rebuild()
+        r.n = 0; r.testStart = System.nanoTime()
+    }
+
+    private fun endBenchmark(r: Run, report: BenchReport?, error: String?) {
+        run = null
+        s.copyFrom(r.saved); mapType = r.map; perType = r.perType; r.frac.copyInto(frac)
+        customData = r.custom
+        r.custom?.let { models[4].lods = listOf(GpuMesh(it, models[4].ib)) }
+        physApplied = -1; dirty = true; lastFrameT = 0L; frames = 0; lastT = System.nanoTime()
+        synchronized(ft) { ftI = 0; ftN = 0 }
+        onBenchDone(report, error)
+    }
+
+    /**
+     * Renders as many frames as fit in ~30 ms and times each one up to glFinish,
+     * so the display refresh rate does not cap the result.
+     */
+    private fun benchFrame() {
+        val r = run ?: return
+        if (benchCancel) { cancelRun(r); return }
+        if (dirty) { endBenchmark(r, null, "Не хватило памяти для сцены теста"); return }
+        val length = Benchmark.WARMUP_S + r.plan.measureS
+        val begin = System.nanoTime()
+        do {
+            val a = System.nanoTime()
+            val elapsed = (a - r.testStart) / 1e9
+            if (renderScene(elapsed.toFloat(), 1f / 60f)) {
+                endBenchmark(r, null, "Не удалось создать буфер рендера"); return
+            }
+            glFinish()
+            if (elapsed >= Benchmark.WARMUP_S) {
+                val dur = System.nanoTime() - a
+                if (r.n == r.times.size) r.times = r.times.copyOf(r.n * 2)
+                r.times[r.n++] = dur
+                r.series.add(elapsed - Benchmark.WARMUP_S, dur)
+            }
+        } while (System.nanoTime() - begin < 30_000_000L && elapsed < length)
+
+        val now = System.nanoTime()
+        val done = (now - r.testStart) / 1e9 / length
+        if (done < 1.0 || r.n == 0) {
+            if (now - r.lastProgress > 200_000_000L) {
+                r.lastProgress = now
+                onBenchProgress(r.index, done.toFloat().coerceAtMost(1f), if (r.plan.throttle) r.series.fps() else FloatArray(0))
+            }
+            return
         }
+        addResult(r)
+        r.index++
+        if (r.index < r.plan.tests.size) startTest(r)
+        else endBenchmark(r, BenchReport(r.results, sceneW, sceneH, r.plan.throttle, false), null)
+    }
+
+    private fun addResult(r: Run) {
+        r.results.add(Benchmark.summarize(r.plan.tests[r.index].title, r.times.copyOf(r.n), r.series.fps()))
+    }
+
+    /** A stopped throttling run still has a useful graph; a stopped score run has no score. */
+    private fun cancelRun(r: Run) {
+        if (r.plan.throttle && r.series.fps().size >= 2) {
+            addResult(r)
+            endBenchmark(r, BenchReport(r.results, sceneW, sceneH, true, true), null)
+        } else endBenchmark(r, null, null)
     }
 
     private fun updatePhysics(dt: Float) {

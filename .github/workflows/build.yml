@@ -2,8 +2,12 @@ name: Build APK
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -18,12 +22,23 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
+      - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk StressDroid-1.0.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: StressTest3D-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: StressDroid-apk
+          path: StressDroid-1.0.apk
+
+      # publishes the release once; later pushes leave an existing v1.0 untouched
+      - name: Publish release 1.0
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v1.0 >/dev/null 2>&1 || gh release create v1.0 StressDroid-1.0.apk \
+            --target "$GITHUB_SHA" --title "StressDroid 1.0 Release" \
+            --notes "Первый релиз: тест на баллы, троттлинг-тест, графики FPS, 10 карт."

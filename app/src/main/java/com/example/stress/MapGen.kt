@@ -392,49 +392,148 @@ object MapGen {
         }
     }
 
+    /**
+     * ATX motherboard seen from the component side. u runs -1..1 from the rear I/O edge to the front,
+     * v runs -1..1 from the top edge to the bottom edge.
+     */
     private fun pc(b: Array<FBuf>, rnd: Random, budget: Int) {
         val s = sqrt(budget / 2.2).toInt().coerceAtLeast(24)
-        val half = s / 2f
-        b[SQUARE].put12(0f, 0f, 0f, 0f, s + 2f, s + 2f, 1f, .05f, .25f, .12f)
+        val d = s / 2f          // half depth of the board
+        val w = d * .8f         // half width (ATX is 244 x 305 mm)
+        fun x(u: Float) = u * w
+        fun z(v: Float) = v * d
+        // areas taken by components: u0, v0, u1, v1
+        val used = ArrayList<FloatArray>()
+        fun reserve(u0: Float, v0: Float, u1: Float, v1: Float) { used.add(floatArrayOf(u0, v0, u1, v1)) }
+
+        /** A box given by board position, bottom height and real dimensions (heights in units of d). */
+        fun box(u: Float, v: Float, y: Float, sw: Float, sh: Float, sd: Float, r: Float, g: Float, bl: Float) {
+            b[BOX].put12(x(u), (y + sh * .5f) * d, z(v), 0f, sw * d, sh * d / .6f, sd * d / .4f, r, g, bl)
+        }
+        fun cyl(u: Float, v: Float, y: Float, dia: Float, h: Float, r: Float, g: Float, bl: Float) {
+            b[CYL].put12(x(u), (y + h * .5f) * d, z(v), 0f, dia * d, h * d, dia * d, r, g, bl)
+        }
+        /** Upright disc facing +v: a flattened sphere. */
+        fun fan(u: Float, v: Float, y: Float, dia: Float) {
+            b[SPHERE].put12(x(u), y * d, z(v), 0f, dia * d, dia * d, .025f * d, .05f, .05f, .06f)
+            b[SPHERE].put12(x(u), y * d, z(v) + .014f * d, 0f, dia * .34f * d, dia * .34f * d, .03f * d, .25f, .55f, .9f)
+        }
+
+        b[SQUARE].put12(0f, 0f, 0f, 0f, 2f * w + 2f, 2f * d + 2f, 1f, .05f, .25f, .12f)
+
+        // screw holes
+        for (u in floatArrayOf(-.93f, 0f, .93f)) for (v in floatArrayOf(-.93f, -.03f, .93f)) {
+            b[CIRCLE].put12(x(u), .02f, z(v), 0f, .06f * d, .06f * d, 1f, .75f, .65f, .3f)
+            reserve(u - .05f, v - .04f, u + .05f, v + .04f)
+        }
+
+        // rear I/O: shroud with ports along the left edge
+        box(-.86f, -.55f, 0f, .14f, .16f, .66f, .12f, .12f, .14f)
+        for (i in 0 until 6) box(-.96f, -.82f + i * .1f, 0f, .08f, .11f, .065f, .7f, .7f, .74f)
+        reserve(-1f, -.9f, -.74f, -.2f)
+
+        // CPU socket, heat spreader and tower cooler
+        val cu = -.22f; val cv = -.52f
+        box(cu, cv, 0f, .36f, .025f, .36f, .72f, .72f, .75f)
+        box(cu, cv, .025f, .24f, .03f, .24f, .5f, .5f, .53f)
+        for (i in -1..1 step 2) for (k in -1..1 step 2) cyl(cu + i * .08f, cv + k * .04f, .05f, .03f, .46f, .8f, .45f, .2f)
+        for (i in 0 until 16) box(cu, cv, .11f + i * .024f, .42f, .008f, .2f, .75f, .76f, .8f)
+        box(cu, cv, .49f, .42f, .02f, .2f, .12f, .12f, .14f)
+        fan(cu, cv + .17f, .3f, .34f)
+        reserve(cu - .28f, cv - .22f, cu + .28f, cv + .22f)
+
+        // VRM heat sinks above and left of the socket, chokes and capacitors beside them
+        box(cu, -.86f, 0f, .42f, .09f, .09f, .2f, .2f, .23f)
+        box(-.62f, -.55f, 0f, .09f, .09f, .42f, .2f, .2f, .23f)
+        for (i in 0 until 6) {
+            box(cu - .18f + i * .072f, -.78f, 0f, .045f, .045f, .045f, .3f, .3f, .32f)
+            box(-.54f, -.7f + i * .065f, 0f, .045f, .045f, .045f, .3f, .3f, .32f)
+        }
+        for (i in 0 until 7) cyl(cu - .21f + i * .07f, -.73f, 0f, .035f, .06f, .75f, .75f, .8f)
+        reserve(cu - .28f, -.93f, cu + .28f, -.7f); reserve(-.69f, -.79f, -.5f, -.32f)
+
+        // 8-pin CPU power, top left
+        box(-.64f, -.92f, 0f, .14f, .07f, .06f, .9f, .9f, .86f)
+        reserve(-.74f, -.98f, -.54f, -.86f)
+
+        // four DIMM slots right of the CPU; modules in the 2nd and 4th
+        for (k in 0 until 4) {
+            val u = .26f + k * .11f
+            box(u, -.46f, 0f, .045f, .025f, .9f, if (k % 2 == 1) .2f else .08f, .08f, .1f)
+            box(u, -.91f, 0f, .06f, .06f, .025f, .8f, .8f, .82f)   // latches
+            box(u, -.01f, 0f, .06f, .06f, .025f, .8f, .8f, .82f)
+            if (k % 2 == 1) {
+                box(u, -.46f, .025f, .018f, .2f, .85f, .08f, .3f, .14f)
+                box(u, -.46f, .025f, .022f, .025f, .82f, .85f, .68f, .25f)   // gold contacts
+                for (c in 0 until 8) box(u, -.82f + c * .103f, .085f, .034f, .09f, .07f, .05f, .05f, .06f)
+                box(u, -.46f, .22f, .03f, .025f, .85f, .2f, .55f, .9f)
+            }
+        }
+        reserve(.21f, -.95f, .64f, .03f)
+
+        // 24-pin power on the front edge
+        box(.89f, -.4f, 0f, .075f, .08f, .34f, .9f, .9f, .86f)
+        reserve(.82f, -.63f, .98f, -.17f)
+
+        // M.2 SSD between the CPU and the graphics card
+        box(cu, -.14f, 0f, .5f, .02f, .11f, .08f, .2f, .5f)
+        box(cu - .1f, -.14f, .02f, .12f, .025f, .08f, .05f, .05f, .06f)
+        box(cu + .09f, -.14f, .02f, .15f, .025f, .08f, .05f, .05f, .06f)
+        reserve(cu - .34f, -.22f, cu + .34f, -.06f)
+
+        // PCIe slots: long x16, two short x1, second x16
+        box(-.3f, .13f, 0f, .74f, .04f, .05f, .07f, .07f, .08f)
+        box(-.55f, .47f, 0f, .24f, .04f, .045f, .07f, .07f, .08f)
+        box(-.55f, .62f, 0f, .24f, .04f, .045f, .07f, .07f, .08f)
+        box(-.3f, .79f, 0f, .74f, .04f, .05f, .07f, .07f, .08f)
+        reserve(-.8f, .43f, -.37f, .66f); reserve(-.8f, .74f, .18f, .84f)
+
+        // graphics card standing in the first x16 slot, fans facing the bottom edge
+        box(-.21f, .13f, .04f, 1.1f, .03f, .02f, .85f, .68f, .25f)          // edge connector
+        box(-.21f, .13f, .07f, 1.26f, .42f, .012f, .06f, .2f, .12f)         // PCB
+        box(-.21f, .18f, .08f, 1.24f, .4f, .085f, .13f, .13f, .15f)         // cooler
+        box(-.21f, .18f, .48f, 1.24f, .018f, .087f, .35f, .85f, .2f)        // light strip
+        box(-.93f, .15f, 0f, .015f, .52f, .15f, .7f, .7f, .74f)             // bracket
+        for (i in 0 until 3) fan(-.62f + i * .41f, .233f, .28f, .35f)
+        reserve(-1f, .06f, .46f, .3f)
+
+        // chipset heat sink
+        box(.5f, .5f, 0f, .3f, .05f, .3f, .25f, .25f, .28f)
+        for (i in 0 until 6) box(.5f, .39f + i * .044f, .05f, .26f, .025f, .016f, .5f, .5f, .55f)
+        reserve(.31f, .34f, .69f, .66f)
+
+        // SATA ports, CMOS battery, BIOS chip, front panel headers
+        for (i in 0 until 4) box(.91f, .3f + i * .11f, 0f, .09f, .07f, .085f, .1f, .1f, .12f)
+        reserve(.84f, .24f, .98f, .69f)
+        cyl(.02f, .55f, 0f, .14f, .02f, .8f, .8f, .83f)
+        box(.2f, .68f, 0f, .08f, .025f, .08f, .05f, .05f, .06f)
+        reserve(-.08f, .48f, .28f, .74f)
+        for (i in 0 until 12) box(.3f + i * .05f, .92f, 0f, .018f, .045f, .018f, .9f, .75f, .25f)
+        reserve(.26f, .88f, .9f, .96f)
+        b[MONKEY].put12(x(-.82f), .05f * d, z(.91f), 0f, .12f * d, .12f * d, .12f * d, .6f, .6f, .65f)
+        reserve(-.9f, .86f, -.74f, .97f)
+
+        // small parts fill only the free board area
         val caps = arrayOf(floatArrayOf(.1f, .2f, .7f), floatArrayOf(.15f, .15f, .16f), floatArrayOf(.75f, .75f, .8f))
         for (gx in 0 until s) for (gz in 0 until s) {
-            val x = gx - half; val z = gz - half
+            val px = gx - s / 2f + .5f; val pz = gz - d + .5f
+            if (abs(px) > w) continue
+            val u = px / w; val v = pz / d
             val q = rnd.nextFloat()
-            if (q < .18f) {
-                val rot = if (rnd.nextBoolean()) 1.5708f else 0f
-                b[BOX].put12(x, .03f, z, rot, 1f, .1f / .6f, .25f / .4f, .8f, .55f, .2f)
+            // copper traces lie flat, so they may pass under components
+            if (q < .2f) {
+                val rot = if ((gx / 6 + gz / 6) % 2 == 0) 0f else 1.5708f
+                b[BOX].put12(px, .02f, pz, rot, 1f, .04f / .6f, .16f / .4f, .12f, .45f, .22f)
             }
-            if (gx % 3 == 1 && gz % 3 == 1 && rnd.nextFloat() < .35f) {
+            if (used.any { u > it[0] && v > it[1] && u < it[2] && v < it[3] }) continue
+            if (gx % 3 == 1 && gz % 3 == 1 && q > .7f) {
                 val c = caps[rnd.nextInt(3)]
-                b[CYL].put12(x, .45f, z, 0f, .7f, .9f, .7f, c[0], c[1], c[2])
-            } else if (gx % 5 == 2 && gz % 5 == 2 && rnd.nextFloat() < .5f) {
-                b[BOX].put12(x, .25f, z, 0f, 2.2f, .5f / .6f, 2.2f / .4f, .08f, .08f, .09f)
-                if (rnd.nextFloat() < .3f) b[SPHERE].put12(x + 1.2f, .3f, z + 1.2f, 0f, .3f, .3f, .3f, 1f, .2f + rnd.nextFloat() * .8f, .2f)
-            } else if (q > .95f) {
-                b[BOX].put12(x, .12f, z, rnd.nextFloat() * 3.14f, .5f, .2f / .6f, 1f / .4f, .7f, .55f, .3f)
-            } else if (q < .19f && rnd.nextFloat() < .02f) {
-                b[MONKEY].put12(x, .4f, z, rnd.nextFloat() * 6.28f, .6f, .6f, .6f, .6f, .6f, .65f)
+                b[CYL].put12(px, .35f, pz, 0f, .55f, .7f, .55f, c[0], c[1], c[2])
+            } else if (q > .9f) {
+                b[BOX].put12(px, .1f, pz, 0f, .55f, .18f / .6f, .3f / .4f, .06f, .06f, .07f)
+            } else if (q > .8f) {
+                b[BOX].put12(px, .07f, pz, 0f, .35f, .12f / .6f, .18f / .4f, .7f, .55f, .3f)
             }
-        }
-        // heat sink with fins and a fan hub
-        val cx = -half * .25f; val cz = -half * .2f
-        b[BOX].put12(cx + 10f, 1f, cz, 0f, 22f, 2f / .6f, 20f / .4f * .6f, .6f, .6f, .62f)
-        for (i in 0 until 40) b[BOX].put12(cx + i * .5f, 6f, cz, 0f, .15f, 8f / .6f, 20f / .4f, .75f, .75f, .8f)
-        b[CYL].put12(cx + 10f, 11f, cz, 0f, 6f, 1.5f, 6f, .1f, .1f, .12f)
-        b[CIRCLE].put12(cx + 10f, 11.8f, cz, 0f, 10f, 10f, 1f, .15f, .15f, .2f)
-        // RAM sticks
-        for (k in 0 until 4) {
-            val rx = half * .35f + k * 3f; val rz = -half * .3f
-            b[BOX].put12(rx, 3f, rz, 0f, .8f, 6f / .6f, 14f / .4f, .1f, .35f, .15f)
-            for (c in 0 until 6) b[BOX].put12(rx + .5f, 4f, rz - 5f + c * 2f, 0f, .2f, 1f / .6f, 1.4f / .4f, .05f, .05f, .06f)
-        }
-        // graphics card with two fans
-        val gx0 = half * .1f; val gz0 = half * .35f
-        b[BOX].put12(gx0, 2.5f, gz0, 0f, 14f, 5f / .6f, 30f / .4f * .6f, .1f, .1f, .12f)
-        for (f in 0 until 2) {
-            b[CIRCLE].put12(gx0, 5.05f, gz0 - 6f + f * 12f, 0f, 9f, 9f, 1f, .2f, .2f, .25f)
-            b[CYL].put12(gx0, 5.3f, gz0 - 6f + f * 12f, 0f, 2.5f, .6f, 2.5f, .05f, .05f, .05f)
-            b[SPHERE].put12(gx0 + 5f, 5.2f, gz0 - 6f + f * 12f, 0f, .5f, .5f, .5f, 0f, 1f, .6f)
         }
     }
 }
