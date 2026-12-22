@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StressDroid — стресс-тест для Android</title>
+<meta name="description" content="Стресс-тест GPU и CPU для Android: баллы, троттлинг и графики FPS.">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjE4IDE4IDcyIDcyIj48cGF0aCBmaWxsPSIjN0ZBRUZGIiBkPSJNNTQgMjggNzggNDEgNTQgNTQgMzAgNDFaIi8+PHBhdGggZmlsbD0iIzRGOENGRiIgZD0iTTMwIDQxIDU0IDU0VjgyTDMwIDY5WiIvPjxwYXRoIGZpbGw9IiMyRjYyQzQiIGQ9Ik03OCA0MSA1NCA1NFY4Mkw3OCA2OVoiLz48cGF0aCBmaWxsPSIjRkZENTRGIiBkPSJNNTkgNjMgNjMgNjFWNzNMNTkgNzVaTTY2IDU0IDcwIDUyVjY5TDY2IDcxWiIvPjwvc3ZnPgo=">
+<style>
+:root{--bg:#101318;--card:#1a1f27;--chip:#262d38;--accent:#4f8cff;--text:#f2f4f8;--muted:#98a2b3;--line:rgba(242,244,248,.08)}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--text);font:16px/1.5 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+html[lang=ru] [lang=en],html[lang=en] [lang=ru]{display:none}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+header{display:flex;align-items:center;gap:24px;height:72px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:500;font-size:18px;margin-right:auto}
+.logo img{width:32px;height:32px}
+header nav{display:flex;gap:24px;color:var(--muted);font-size:14px}
+header nav a:hover,footer a:hover{color:var(--text)}
+.lang{display:flex;background:var(--card);border-radius:12px;padding:4px}
+.lang button{font:500 13px/1 inherit;font-family:inherit;color:var(--muted);background:none;border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
+.lang button[aria-pressed=true]{background:var(--chip);color:var(--text)}
+.hero{padding-top:48px;padding-bottom:96px}
+h1{font-size:48px;line-height:1.1;font-weight:500;letter-spacing:-.01em}
+.lead{color:var(--muted);font-size:18px;margin:16px 0 32px;max-width:440px}
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:14px;font-weight:500;background:var(--chip);transition:background-color .15s}
+.btn:hover{background:#303949}
+.btn.primary{background:var(--accent);color:#08101f}
+.btn.primary:hover{background:#6c9eff}
+.meta{color:var(--muted);font-size:14px;margin-top:16px}
+section{padding:48px 0}
+h2{font-size:28px;font-weight:500;margin-bottom:8px}
+.sub{color:var(--muted);max-width:640px;margin-bottom:24px}
+.card{background:var(--card);border-radius:18px}
+.tests li{display:grid;grid-template-columns:240px 1fr;gap:16px;padding:16px 24px;list-style:none;border-top:1px solid var(--line)}
+.tests li:first-child{border-top:0}
+.tests span.d,.tests div:last-child{color:var(--muted)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.split .card{padding:24px}
+.split h3{font-size:16px;font-weight:500;margin-bottom:8px}
+.split p{color:var(--muted)}
+.split p.formula{font-size:24px;color:var(--accent);margin-bottom:8px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.three .card{padding:24px}
+.three h3{font-size:16px;font-weight:500;margin-bottom:8px}
+.three p{color:var(--muted)}
+.maps{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;list-style:none}
+.maps li{background:var(--chip);border-radius:20px;padding:8px 16px;font-size:14px}
+ol{list-style-position:inside;padding:24px;max-width:720px}
+ol li+li{margin-top:12px}
+footer{border-top:1px solid var(--line);margin-top:48px;padding:24px 0;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+@media (max-width:800px){
+ header nav{display:none}
+ .hero{padding-top:24px;padding-bottom:48px}
+ h1{font-size:36px}
+ .tests li{grid-template-columns:1fr;gap:4px;padding:16px}
+ .split,.three{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+ <a class="logo" href="#"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjE4IDE4IDcyIDcyIj48cGF0aCBmaWxsPSIjN0ZBRUZGIiBkPSJNNTQgMjggNzggNDEgNTQgNTQgMzAgNDFaIi8+PHBhdGggZmlsbD0iIzRGOENGRiIgZD0iTTMwIDQxIDU0IDU0VjgyTDMwIDY5WiIvPjxwYXRoIGZpbGw9IiMyRjYyQzQiIGQ9Ik03OCA0MSA1NCA1NFY4Mkw3OCA2OVoiLz48cGF0aCBmaWxsPSIjRkZENTRGIiBkPSJNNTkgNjMgNjMgNjFWNzNMNTkgNzVaTTY2IDU0IDcwIDUyVjY5TDY2IDcxWiIvPjwvc3ZnPgo=" alt="">StressDroid</a>
+ <nav><a href="#tests"><span lang="ru">Тесты</span><span lang="en">Tests</span></a><a href="#install"><span lang="ru">Установка</span><span lang="en">Install</span></a><a href="https://github.com/xornya-tt/StressDroid">GitHub</a></nav>
+ <div class="lang" role="group" aria-label="Language"><button data-l="ru">RU</button><button data-l="en">EN</button></div>
+</header>
+<main class="wrap">
+<div class="hero">
+ <div>
+  <h1><span lang="ru">Проверьте, сколько выдержит ваш Android</span><span lang="en">See how much your Android can take</span></h1>
+  <p class="lead"><span lang="ru">StressDroid нагружает графику и процессор, ставит баллы и показывает, насколько телефон замедляется при нагреве</span><span lang="en">StressDroid loads the GPU and CPU, gives a score and shows how much the phone slows down when hot</span></p>
+  <div class="actions"><a class="btn primary" href="https://github.com/xornya-tt/StressDroid/releases/download/v1.0/StressDroid-1.0.apk"><span lang="ru">Скачать APK</span><span lang="en">Download APK</span></a><a class="btn" href="https://github.com/xornya-tt/StressDroid"><span lang="ru">Исходный код</span><span lang="en">Source code</span></a></div>
+  <p class="meta"><span lang="ru">Версия 1.0 · около 700 КБ · Android 7.0 и новее</span><span lang="en">Version 1.0 · about 700 KB · Android 7.0 or later</span></p>
+ </div>
+</div>
+
+<section id="tests">
+ <h2><span lang="ru">Тест на баллы</span><span lang="en">Score test</span></h2>
+ <p class="sub"><span lang="ru">Шесть сцен примерно за минуту: у каждой 2 секунды разогрева и 8 секунд замера</span><span lang="en">Six scenes in about a minute, each with 2 seconds of warm-up and 8 seconds of measuring</span></p>
+ <ul class="card tests"><li><div><span lang="ru">Геометрия</span><span lang="en">Geometry</span></div><div><span lang="ru">Много объектов и треугольников</span><span lang="en">Large object and triangle counts</span></div></li><li><div><span lang="ru">Каскадные тени</span><span lang="en">Cascaded shadows</span></div><div><span lang="ru">Тени в три каскада и движение</span><span lang="en">Three shadow cascades with motion</span></div></li><li><div><span lang="ru">Отражения и bloom</span><span lang="en">Reflections and bloom</span></div><div><span lang="ru">Дополнительные проходы рендера</span><span lang="en">Extra render passes</span></div></li><li><div><span lang="ru">Пиксельный шейдер</span><span lang="en">Pixel shader</span></div><div><span lang="ru">Тяжёлые вычисления на каждый пиксель</span><span lang="en">Heavy math on every pixel</span></div></li><li><div><span lang="ru">Частицы</span><span lang="en">Particles</span></div><div><span lang="ru">300 000 полупрозрачных частиц</span><span lang="en">300,000 translucent particles</span></div></li><li><div><span lang="ru">Физика CPU</span><span lang="en">CPU physics</span></div><div><span lang="ru">Столкновения 5000 шаров на процессоре</span><span lang="en">5,000 colliding spheres on the processor</span></div></li></ul>
+</section>
+
+<section class="split">
+ <div class="card"><h3><span lang="ru">Как считаются баллы</span><span lang="en">How the score works</span></h3><p class="formula"><span lang="ru">Средний FPS × 20</span><span lang="en">Average FPS × 20</span></p><p><span lang="ru">Баллы шести сцен складываются. Все телефоны рисуют около 2,07 Мп, а частота экрана не ограничивает результат. Сравнивать можно только одну и ту же версию приложения.</span><span lang="en">The six scene scores are added up. Every phone renders about 2.07 MP and the screen refresh rate does not cap the result. Compare scores only within the same app version.</span></p></div>
+ <div class="card"><h3><span lang="ru">Троттлинг за 5 минут</span><span lang="en">Five-minute throttling test</span></h3><p class="formula"><span lang="ru">Стабильность в %</span><span lang="en">Stability in %</span></p><p><span lang="ru">Одна тяжёлая сцена без остановки. График FPS растёт на глазах, а стабильность показывает самый медленный отрезок относительно самого быстрого. Тест можно остановить раньше.</span><span lang="en">One heavy scene without a break. The FPS graph grows as you watch, and stability compares the slowest stretch with the fastest. You can stop early.</span></p></div>
+</section>
+
+<section>
+ <h2><span lang="ru">Свободный режим</span><span lang="en">Free mode</span></h2>
+ <p class="sub"><span lang="ru">Настройте нагрузку сами и сохраняйте замеры в CSV</span><span lang="en">Set the load yourself and save measurements to CSV</span></p>
+ <div class="three"><div class="card"><h3><span lang="ru">Сцена</span><span lang="en">Scene</span></h3><p><span lang="ru">10 карт, число объектов, LOD, отсечение невидимого, свои модели .obj и .glb</span><span lang="en">10 maps, object count, LOD, frustum culling, your own .obj and .glb models</span></p></div><div class="card"><h3><span lang="ru">Графика</span><span lang="en">Graphics</span></h3><p><span lang="ru">Тени, небо, туман, отражения, bloom, разрешение 50–200%, MSAA</span><span lang="en">Shadows, sky, fog, reflections, bloom, 50–200% resolution, MSAA</span></p></div><div class="card"><h3><span lang="ru">Нагрузка</span><span lang="en">Load</span></h3><p><span lang="ru">До миллиона частиц и до 50 000 тел в физике</span><span lang="en">Up to a million particles and 50,000 physics bodies</span></p></div></div>
+ <ul class="maps"><li><span lang="ru">Город</span><span lang="en">City</span></li><li><span lang="ru">Остров</span><span lang="en">Island</span></li><li><span lang="ru">Подземелье</span><span lang="en">Dungeon</span></li><li><span lang="ru">Озеро</span><span lang="en">Lake</span></li><li><span lang="ru">Порт</span><span lang="en">Port</span></li><li><span lang="ru">Горы</span><span lang="en">Mountains</span></li><li><span lang="ru">Лес</span><span lang="en">Forest</span></li><li><span lang="ru">Космос</span><span lang="en">Space</span></li><li><span lang="ru">Пустыня</span><span lang="en">Desert</span></li><li><span lang="ru">Внутри ПК</span><span lang="en">Inside PC</span></li></ul>
+</section>
+
+<section id="install">
+ <h2><span lang="ru">Установка</span><span lang="en">Install</span></h2>
+ <ol class="card">
+  <li><span lang="ru">Если стоит бета, удалите её: новый APK подписан другим ключом</span><span lang="en">Remove the beta if you have it: the new APK is signed with a different key</span></li>
+  <li><span lang="ru">Скачайте APK на телефон и откройте файл</span><span lang="en">Download the APK on your phone and open it</span></li>
+  <li><span lang="ru">Разрешите установку из этого источника, когда Android спросит</span><span lang="en">Allow installs from this source when Android asks</span></li>
+ </ol>
+ <p class="sub" style="margin-top:16px"><span lang="ru">Нужен OpenGL ES 3.0. Частицы в режиме Compute требуют ES 3.1. Во время теста телефон нагревается.</span><span lang="en">Requires OpenGL ES 3.0. Compute particles need ES 3.1. The phone gets warm during tests.</span></p>
+</section>
+</main>
+<footer><div class="wrap"><span>StressDroid 1.0</span><a href="https://github.com/xornya-tt/StressDroid/releases"><span lang="ru">Все релизы на GitHub</span><span lang="en">All releases on GitHub</span></a></div></footer>
+<script>
+const set=l=>{document.documentElement.lang=l;document.title=l=='ru'?'StressDroid — стресс-тест для Android':'StressDroid — Android stress test';
+document.querySelectorAll('.lang button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l==l));try{localStorage.lang=l}catch(e){}};
+document.querySelectorAll('.lang button').forEach(b=>b.onclick=()=>set(b.dataset.l));
+let l;try{l=localStorage.lang}catch(e){}
+set(l||(navigator.language.startsWith('ru')?'ru':'en'));
+</script>
+</body></html>
